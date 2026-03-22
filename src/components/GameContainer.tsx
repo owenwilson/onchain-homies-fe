@@ -6,12 +6,12 @@ import {
   useRef,
 } from 'react'
 import Phaser from 'phaser'
-import type { Agent, WsEvent } from '@/types'
+import type { Agent, SceneSocketEvent } from '@/types'
 import OfficeScene from '@/game/OfficeScene'
 import { GAME_HEIGHT, GAME_WIDTH } from '@/game/constants'
 
 export type GameContainerHandle = {
-  dispatchToScene: (event: WsEvent) => void
+  dispatchToScene: (event: SceneSocketEvent) => void
 }
 
 type Props = {
@@ -29,13 +29,15 @@ const GameContainer = forwardRef<GameContainerHandle, Props>(
     })
 
     useImperativeHandle(ref, () => ({
-      dispatchToScene: (event: WsEvent) => {
+      dispatchToScene: (event: SceneSocketEvent) => {
         const game = gameRef.current
         if (!game) return
         const scene = game.scene.getScene(OfficeScene.key) as
           | OfficeScene
           | undefined
-        scene?.handleAgentEvent(event)
+        if (event.type === 'agent-state-update') {
+          scene?.handleAgentStateUpdate(event)
+        }
       },
     }))
 

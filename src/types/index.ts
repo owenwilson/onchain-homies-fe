@@ -1,10 +1,5 @@
-/** Internal Phaser character state machine */
-export type AgentState =
-  | 'idle'
-  | 'walking'
-  | 'working'
-  | 'celebrating'
-  | 'walking_home'
+/** Internal Phaser agent placement */
+export type AgentPose = 'at_sofa' | 'at_desk' | 'moving'
 
 /** Agent from GET /api/agents */
 export interface Agent {
@@ -25,27 +20,24 @@ export interface TaskSubmitBody {
   data: TaskData
 }
 
-export interface StartWorkEvent {
-  agent: string
-  event: 'start-work'
-  payload: {
-    task: string
+/**
+ * Evento Socket.io `agent-state-update` (servidor → cliente).
+ * El front mueve al agente con id === agentId según `state`.
+ */
+export interface AgentStateUpdateEvent {
+  type: 'agent-state-update'
+  agentId: string
+  state: string
+  details?: {
+    task?: string
   }
+  timestamp?: number
 }
 
-export interface FinishWorkEvent {
-  agent: string
-  event: 'finish-work'
-  data: {
-    result: string
-    work: string
-    profit: number
-  }
-}
+/** Eventos que la escena Phaser sabe despachar */
+export type SceneSocketEvent = AgentStateUpdateEvent
 
-export type WsEvent = StartWorkEvent | FinishWorkEvent
-
-/** Shown in ResultPanel after finish-work */
+/** Shown in ResultPanel cuando el estado indica tarea terminada */
 export interface TaskResult {
   agentName: string
   result: string

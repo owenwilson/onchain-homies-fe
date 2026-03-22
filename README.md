@@ -57,10 +57,10 @@ Abre en el navegador la URL que muestra Vite (normalmente `http://localhost:5173
    El usuario elige agente y un archivo de texto (p. ej. README). El contenido se lee como **texto plano** y se envía en JSON como `POST /api/tasks/:agentId` con cuerpo `{ "data": { "text": "..." } }`.
 
 3. **Tiempo real (Socket.io)**  
-   El cliente se conecta con `socket.io-client` a la **misma base URL** que la API (`VITE_API_BASE_URL`). El servidor debe emitir eventos con los nombres indicados abajo; el front los traduce en animaciones en Phaser y, en `finish-work`, muestra un panel con el resultado.
+   El cliente escucha el evento **`agent-state-update`**. Según el campo `state`, cada agente (identificado por **`agentId`** = `id` de `GET /api/agents`) se mueve en la escena pixel art al **escritorio** (`inprogress`) o al **sofá** (`done`). Si `state` es `done`, también se puede mostrar el panel de resultado con el texto de `details.task`.
 
 4. **Phaser**  
-   La escena vive fuera del árbol de React. `GameContainer` expone `dispatchToScene` para inyectar eventos normalizados cuando llegan por Socket.io.
+   La escena dibuja suelo en mosaico, zona de escritorio y zona de sofá. Los personajes son placeholders (rectángulos) hasta cargar sprites. `GameContainer` llama a `dispatchToScene` con el evento normalizado.
 
 ---
 
@@ -128,58 +128,41 @@ Importante: **no** se usa la API `WebSocket` del navegador directamente. El paqu
 **Conexión:** misma base que `VITE_API_BASE_URL`, p. ej. `io('http://localhost:3001')`.  
 **Implementación:** `src/hooks/useSocket.ts`.
 
-El servidor debe **emitir** (servidor → cliente) al menos estos **nombres de evento**:
+El servidor debe **emitir** (servidor → cliente) el evento:
 
-### `start-work`
+### `agent-state-update`
 
-Indica que un agente empezó a trabajar. El payload debe poder validarse como el tipo `StartWorkEvent` (incluye el campo `event` para el chequeo en cliente).
-
-Ejemplo de cuerpo del evento:
+Payload JSON (ejemplo):
 
 ```json
 {
-  "agent": "claude",
-  "event": "start-work",
-  "payload": {
-    "task": "descripción breve de la tarea"
-  }
+  "agentId": "ahahdkhadkhakjdhaskjd",
+  "state": "task-error",
+  "details": {
+    "task": "task crear un componente se a terminado"
+  },
+  "timestamp": 1774158974254
 }
 ```
 
-- `agent` debe coincidir con el **`name`** del agente devuelto por `GET /api/agents` (no el `id`), para animar al personaje correcto en Phaser.
-
----
-
-### `finish-work`
-
-Indica que la tarea terminó. Ejemplo:
-
-```json
-{
-  "agent": "claude",
-  "event": "finish-work",
-  "data": {
-    "result": "código o texto resultado",
-    "work": "resumen de lo pedido",
-    "profit": 0.0034
-  }
-}
-```
-
-- Igual que arriba, `agent` es el **nombre** del agente.  
-- El front muestra `data` en el panel de resultado y anima la escena.
-
----
+| Campo | Uso en el cliente |
+|-------|-------------------|
+| `agentId` | Debe coincidir con el **`id`** del agente en `GET /api/agents` (no el nombre). Así Phaser sabe qué personaje mover. |
+| `state` | Tras normalizar (minúsculas, espacios como guiones): **`inprogress`** (también `in-progress`, `in_progress`) → mueve al **escritorio**. **`done`** → mueve al **sofá**. Otros valores (p. ej. `task-error`) **no cambian** la posición por ahora. |
+| `details.task` | Texto libre; si `state` es `done`, el panel de resultado lo muestra. |
+| `timestamp` | Opcional; se conserva en el tipo si viene en el payload. |
 
 **Dónde modificar contratos Socket.io**
 
 | Archivo | Rol |
 |---------|-----|
-| `src/types/index.ts` | `StartWorkEvent`, `FinishWorkEvent`, `WsEvent` |
-| `src/hooks/useSocket.ts` | Nombres de eventos (`socket.on('start-work', …)`), validación (`isStartWork` / `isFinishWork`), transportes |
-| `src/App.tsx` | Qué hacer al recibir cada evento (Phaser + panel) |
+| `src/types/index.ts` | `AgentStateUpdateEvent` |
+| `src/hooks/useSocket.ts` | Listener `agent-state-update`, parseo del payload |
+| `src/game/agentStateParse.ts` | Mapeo `state` → escritorio / sofá |
+| `src/game/constants.ts` | Posiciones `deskPos` / `sofaPos` por slot |
+| `src/App.tsx` | Panel de resultado cuando `state === 'done'` |
 
-Si el backend usa **otros nombres de evento** u otra forma de payload, actualiza primero los tipos y luego los listeners y los guards en `useSocket.ts`.
+Si cambian los valores de `state` en el backend, actualiza `socketStateToTarget` en `agentStateParse.ts`.
 
 ---
 

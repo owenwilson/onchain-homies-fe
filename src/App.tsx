@@ -7,7 +7,11 @@ import ResultPanel from '@/components/ResultPanel'
 import { useAgents } from '@/hooks/useAgents'
 import { useSocket } from '@/hooks/useSocket'
 import { useSubmitTask } from '@/hooks/useSubmitTask'
-import type { TaskResult, TaskSubmitBody, WsEvent } from '@/types'
+import type {
+  AgentStateUpdateEvent,
+  TaskResult,
+  TaskSubmitBody,
+} from '@/types'
 
 export default function App() {
   const gameRef = useRef<GameContainerHandle>(null)
@@ -17,17 +21,23 @@ export default function App() {
   const { submit, submitting, error: submitError, clearError } =
     useSubmitTask()
 
-  const handleWs = useCallback((event: WsEvent) => {
-    gameRef.current?.dispatchToScene(event)
-    if (event.event === 'finish-work') {
-      setTaskResult({
-        agentName: event.agent,
-        result: event.data.result,
-        work: event.data.work,
-        profit: event.data.profit,
-      })
-    }
-  }, [])
+  const handleWs = useCallback(
+    (event: AgentStateUpdateEvent) => {
+      gameRef.current?.dispatchToScene(event)
+
+      const st = event.state.trim().toLowerCase().replace(/\s+/g, '-')
+      if (st === 'done') {
+        const agent = agents.find((a) => a.id === event.agentId)
+        setTaskResult({
+          agentName: agent?.name ?? event.agentId,
+          result: event.details?.task ?? '',
+          work: event.details?.task ?? '',
+          profit: 0,
+        })
+      }
+    },
+    [agents],
+  )
 
   const { connected, socketError } = useSocket(handleWs)
 

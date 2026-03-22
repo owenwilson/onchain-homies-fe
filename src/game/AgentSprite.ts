@@ -1,26 +1,15 @@
-import type { AgentState, FinishWorkEvent } from '@/types'
-import { playCoinBurst } from '@/game/CoinParticles'
-
-type FinishPayload = FinishWorkEvent['data']
-
-export type AgentSpriteConfig = {
-  name: string
-  deskPos: { x: number; y: number }
-  idlePos: { x: number; y: number }
-  color: number
-}
+import type { AgentPose } from '@/types'
+import type { AgentSpriteConfig } from '@/game/constants'
 
 /**
- * Placeholder “pixel” agent: colored rect + tweens until real spritesheets load in preload.
+ * Agente placeholder estilo pixel (rect + tweens). Se mueve entre escritorio y sofá.
  */
 export class AgentSprite extends Phaser.GameObjects.Container {
-  private machineState: AgentState = 'idle'
+  private pose: AgentPose = 'at_sofa'
   private readonly cfg: AgentSpriteConfig
   private readonly avatar: Phaser.GameObjects.Rectangle
   private motionTween?: Phaser.Tweens.Tween
   private ambientTween?: Phaser.Tweens.Tween
-  private pendingFinish: FinishPayload | null = null
-  private celebrateTimer?: Phaser.Time.TimerEvent
 
   constructor(
     scene: Phaser.Scene,
@@ -30,151 +19,97 @@ export class AgentSprite extends Phaser.GameObjects.Container {
   ) {
     super(scene, x, y)
     this.cfg = cfg
-    this.setDepth(10)
+    this.setDepth(20)
 
-    this.avatar = scene.add.rectangle(0, -8, 44, 52, cfg.color, 1)
-    this.avatar.setStrokeStyle(2, 0xffffff, 0.25)
+    this.avatar = scene.add.rectangle(0, -10, 40, 48, cfg.color, 1)
+    this.avatar.setStrokeStyle(2, 0xffffff, 0.35)
     this.avatar.setOrigin(0.5, 0.5)
     this.add(this.avatar)
 
     const label = scene.add
-      .text(0, 32, cfg.name, {
+      .text(0, 34, cfg.label, {
         fontFamily: 'monospace',
-        fontSize: '12px',
+        fontSize: '11px',
         color: '#c8c8e8',
       })
       .setOrigin(0.5)
     this.add(label)
 
-    this.startIdleAmbient()
+    this.startSofaAmbient()
   }
 
-  getState(): AgentState {
-    return this.machineState
+  getPose(): AgentPose {
+    return this.pose
   }
 
   destroy(fromScene?: boolean): void {
     this.killMotionAndAmbient()
-    this.celebrateTimer?.remove(false)
     super.destroy(fromScene)
   }
 
-  onStartWork(task: string): void {
-    void task
-    if (this.machineState !== 'idle') return
-    this.enterMachineState('walking')
-    this.killMotionAndAmbient()
-    this.motionTween = this.scene.tweens.add({
-      targets: this,
-      x: this.cfg.deskPos.x,
-      y: this.cfg.deskPos.y,
-      duration: 900,
-      ease: 'Sine.easeInOut',
-      onComplete: () => this.onArrivedAtDesk(),
-    })
-  }
+  /** Mueve al escritorio o al sofá con tween. */
+  goToPlace(target: 'desk' | 'sofa'): void {
+    const dest =
+      target === 'desk' ? this.cfg.deskPos : this.cfg.sofaPos
+    const nextPose: AgentPose =
+      target === 'desk' ? 'at_desk' : 'at_sofa'
 
-  onFinishWork(data: FinishPayload): void {
-    if (this.machineState === 'working') {
-      this.beginCelebrating(data)
+    if (
+      this.pose === nextPose &&
+      Math.abs(this.x - dest.x) < 2 &&
+      Math.abs(this.y - dest.y) < 2
+    ) {
       return
     }
-    if (this.machineState === 'walking') {
-      this.pendingFinish = data
-    }
-  }
 
-  private onArrivedAtDesk(): void {
-    this.motionTween = undefined
-    if (this.pendingFinish) {
-      const data = this.pendingFinish
-      this.pendingFinish = null
-      this.beginCelebrating(data)
-      return
-    }
-    this.enterMachineState('working')
-    this.startWorkingAmbient()
-  }
-
-  private beginCelebrating(data: FinishPayload): void {
-    void data
-    this.pendingFinish = null
-    this.motionTween?.stop()
-    this.motionTween = undefined
-    this.killAmbientOnly()
-    this.enterMachineState('celebrating')
-    playCoinBurst(this.scene, this.x, this.y - 24)
-
-    this.motionTween = this.scene.tweens.add({
-      targets: this,
-      y: this.y - 22,
-      duration: 180,
-      yoyo: true,
-      repeat: 2,
-      ease: 'Sine.easeOut',
-    })
-
-    this.celebrateTimer?.remove(false)
-    this.celebrateTimer = this.scene.time.delayedCall(3000, () => {
-      this.celebrateTimer = undefined
-      this.walkHome()
-    })
-  }
-
-  private walkHome(): void {
-    this.enterMachineState('walking_home')
+    this.pose = 'moving'
     this.killMotionAndAmbient()
+
     this.motionTween = this.scene.tweens.add({
       targets: this,
-      x: this.cfg.idlePos.x,
-      y: this.cfg.idlePos.y,
-      duration: 900,
+      x: dest.x,
+      y: dest.y,
+      duration: 700,
       ease: 'Sine.easeInOut',
-      onComplete: () => this.onArrivedHome(),
+      onComplete: () => {
+        this.motionTween = undefined
+        this.pose = nextPose
+        if (nextPose === 'at_desk') {
+          this.startDeskAmbient()
+        } else {
+          this.startSofaAmbient()
+        }
+      },
     })
-  }
-
-  private onArrivedHome(): void {
-    this.motionTween = undefined
-    this.enterMachineState('idle')
-    this.startIdleAmbient()
-  }
-
-  private enterMachineState(s: AgentState): void {
-    this.machineState = s
   }
 
   private killMotionAndAmbient(): void {
     this.motionTween?.stop()
     this.motionTween = undefined
-    this.killAmbientOnly()
-  }
-
-  private killAmbientOnly(): void {
     this.ambientTween?.stop()
     this.ambientTween = undefined
     this.avatar.setScale(1)
     this.avatar.setAlpha(1)
   }
 
-  private startIdleAmbient(): void {
-    this.killAmbientOnly()
+  private startSofaAmbient(): void {
+    this.killMotionAndAmbient()
     this.ambientTween = this.scene.tweens.add({
       targets: this.avatar,
-      scaleY: 1.06,
-      duration: 1100,
+      scaleY: 1.05,
+      duration: 1400,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     })
   }
 
-  private startWorkingAmbient(): void {
-    this.killAmbientOnly()
+  private startDeskAmbient(): void {
+    this.killMotionAndAmbient()
     this.ambientTween = this.scene.tweens.add({
       targets: this.avatar,
-      scaleX: 1.07,
-      duration: 180,
+      scaleX: 1.06,
+      duration: 200,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
