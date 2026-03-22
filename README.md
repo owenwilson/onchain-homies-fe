@@ -192,4 +192,4 @@ El navegador llamará a `VITE_API_BASE_URL` desde el origen de Vite (p. ej. `htt
 
 ## Licencia
 
-Privado — uso según el repositorio del hackathon / equipo.
+[MIT](LICENSE) — Copyright (c) 2026 onChain Homies contributors.
